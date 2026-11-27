@@ -120,7 +120,7 @@ def getReceiptPromptInfo():
             },
             "datetime": {
                 "anyOf": [{"type": "string"}, {"type": "null"}],
-                "description": "Date and time of the purchase, formatted as MM/DD/YYYY HH:MM",
+                "description": "Date and time of the purchase, formatted as MM/DD/YYYY HH:MM using a 24-hour clock",
             },
             "storeBrand": {
                 "anyOf": [{"type": "string"}, {"type": "null"}],
@@ -140,7 +140,7 @@ def getReceiptPromptInfo():
         ],
     }
 
-    receiptDataPrompt = "Obtain the total cost, gallons purchased, date and time (with time rounded to the whole minute), store brand, and store address from this receipt. If any value is unknown or unavailable, set it's corresponding value in the response to null."
+    receiptDataPrompt = "Obtain the total cost, gallons purchased, date and time (with time rounded to the whole minute), store brand, and store address from this receipt. Return the date and time as MM/DD/YYYY HH:MM using a 24-hour clock. If any value is unknown or unavailable, set its corresponding value in the response to null."
 
     return receiptDataPrompt, receiptDataSchema
 

@@ -118,26 +118,55 @@ def sendDataToAI(imageFile, odometerInputMethod: str, getOdometerOnly: bool = Fa
     )
 
 
-def validate_record_datetime(value: str) -> str:
-    """Reject impossible AI/user dates before uploading attachments."""
+def parse_record_datetime(value: str) -> datetime:
+    """Parse supported receipt date/time formats as local wall-clock time."""
     formats = (
         "%Y-%m-%d %H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M:%S.%f",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S.%f",
         "%m/%d/%Y %H:%M",
+        "%m/%d/%Y %H:%M:%S",
         "%m/%d/%y %H:%M",
+        "%m/%d/%y %H:%M:%S",
+        "%m/%d/%Y %I:%M %p",
+        "%m/%d/%Y %I:%M:%S %p",
+        "%m/%d/%y %I:%M %p",
+        "%m/%d/%y %I:%M:%S %p",
     )
     for date_format in formats:
         try:
-            datetime.strptime(value.strip(), date_format)
-            return value.strip()
+            return datetime.strptime(value.strip(), date_format)
         except ValueError:
             continue
-    raise HTTPException(
-        status_code=400,
-        detail=(
-            "Invalid receipt date/time. Use a valid date and time, "
-            "for example 09/19/26 17:29."
-        ),
-    )
+    raise ValueError("Unsupported receipt date/time format")
+
+
+def normalize_record_datetime(value: str) -> str:
+    """Validate a receipt date/time and return the canonical server format."""
+    try:
+        parsed_datetime = parse_record_datetime(value)
+    except (AttributeError, ValueError):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Invalid receipt date/time. Enter a valid date and time, "
+                "for example 2026-09-19 17:29."
+            ),
+        )
+    return parsed_datetime.strftime("%Y-%m-%d %H:%M")
+
+
+def normalize_extracted_datetime(value: object) -> Optional[str]:
+    """Normalize a recognized AI date, or return None for user correction."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        return parse_record_datetime(value).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return None
 
 
 async def extract_gas_data(
@@ -200,6 +229,14 @@ async def preview_gas(
     receipt_data = await extract_gas_data(
         receiptPhoto, odometerPhoto, odometerReading, odometerInputMethod
     )
+    raw_datetime = receipt_data.get("datetime")
+    normalized_datetime = normalize_extracted_datetime(raw_datetime)
+    receipt_data["datetime"] = normalized_datetime
+    if (
+        normalized_datetime is None
+        and "datetime" not in receipt_data["missingFields"]
+    ):
+        receipt_data["missingFields"].append("datetime")
     return {"receiptData": receipt_data}
 
 
@@ -269,7 +306,7 @@ async def submit_gas(
     }
 
     # Validate before uploading files so malformed AI dates do not leave orphaned documents.
-    receipt_data["datetime"] = validate_record_datetime(receipt_data["datetime"])
+    receipt_data["datetime"] = normalize_record_datetime(receipt_data["datetime"])
 
     print(
         "Uploading receipt and odometer photos to /api/documents/upload (if present)."

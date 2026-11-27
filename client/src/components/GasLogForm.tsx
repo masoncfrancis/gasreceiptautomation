@@ -12,6 +12,58 @@ type ReviewData = {
   odometerReading: number | string;
 };
 
+const toDateTimeLocalValue = (value: unknown): string => {
+  if (typeof value !== "string") return "";
+  const match = value
+    .trim()
+    .match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/);
+  return match ? `${match[1]}T${match[2]}` : "";
+};
+
+const isValidDateTimeLocal = (value: string): boolean => {
+  const match = value.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/,
+  );
+  if (!match) return false;
+
+  const [, yearText, monthText, dayText, hourText, minuteText] = match;
+  const year = Number(yearText);
+  const month = Number(monthText);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const leapYear = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [
+    31,
+    leapYear ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ][month - 1];
+
+  return (
+    year > 0 &&
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= (daysInMonth ?? 0) &&
+    hour >= 0 &&
+    hour <= 23 &&
+    minute >= 0 &&
+    minute <= 59
+  );
+};
+
+const dateTimeLocalToServerValue = (value: string): string =>
+  value.replace("T", " ");
+
 function GasLogForm() {
   // State to hold form data
   const [receiptPhoto, setReceiptPhoto] = useState<File | null>(null);
@@ -24,6 +76,7 @@ function GasLogForm() {
   const [submissionStatus, setSubmissionStatus] = useState<
     null | "success" | "error"
   >(null);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [reviewData, setReviewData] = useState<ReviewData | null>(null);
   const [missingFields, setMissingFields] = useState<string[]>([]);
   // State for validation errors
@@ -273,22 +326,34 @@ function GasLogForm() {
   const handleSubmit = async (event: { preventDefault: () => void }) => {
     event.preventDefault();
 
+    setSubmissionStatus(null);
+    setSubmissionError(null);
+
     if (reviewData) {
       const totalCost = Number(reviewData.totalCost);
       const gallonsPurchased = Number(reviewData.gallonsPurchased);
       const odometer = Number(reviewData.odometerReading);
-      if (
-        !reviewData.datetime.trim() ||
-        !reviewData.storeBrand.trim() ||
-        !reviewData.storeAddress.trim() ||
-        !Number.isFinite(totalCost) ||
-        totalCost <= 0 ||
-        !Number.isFinite(gallonsPurchased) ||
-        gallonsPurchased <= 0 ||
-        !Number.isInteger(odometer) ||
-        odometer < 0
-      ) {
-        setSubmissionStatus("error");
+      const errors: Record<string, string> = {};
+      if (!isValidDateTimeLocal(reviewData.datetime)) {
+        errors.datetime = "Enter a valid date and time for the receipt.";
+      }
+      if (!Number.isFinite(totalCost) || totalCost <= 0) {
+        errors.totalCost = "Enter a total cost greater than zero.";
+      }
+      if (!Number.isFinite(gallonsPurchased) || gallonsPurchased <= 0) {
+        errors.gallonsPurchased = "Enter gallons purchased greater than zero.";
+      }
+      if (!Number.isInteger(odometer) || odometer < 0) {
+        errors.odometerReading = "Enter a nonnegative whole-number reading.";
+      }
+      if (!reviewData.storeBrand.trim()) {
+        errors.storeBrand = "Enter the store brand.";
+      }
+      if (!reviewData.storeAddress.trim()) {
+        errors.storeAddress = "Enter the store address.";
+      }
+      setValidationErrors(errors);
+      if (Object.keys(errors).length > 0) {
         return;
       }
     } else if (!validateForm()) {
@@ -321,7 +386,7 @@ function GasLogForm() {
         setReviewData({
           totalCost: extracted.totalCost ?? "",
           gallonsPurchased: extracted.gallonsPurchased ?? "",
-          datetime: extracted.datetime ?? "",
+          datetime: toDateTimeLocalValue(extracted.datetime),
           storeBrand: extracted.storeBrand ?? "",
           storeAddress: extracted.storeAddress ?? "",
           odometerReading: extracted.odometerReading ?? "",
@@ -339,7 +404,10 @@ function GasLogForm() {
         "confirmedGallonsPurchased",
         String(reviewData.gallonsPurchased),
       );
-      formData.append("confirmedDatetime", reviewData.datetime);
+      formData.append(
+        "confirmedDatetime",
+        dateTimeLocalToServerValue(reviewData.datetime),
+      );
       formData.append("confirmedStoreBrand", reviewData.storeBrand);
       formData.append("confirmedStoreAddress", reviewData.storeAddress);
       formData.append(
@@ -368,12 +436,19 @@ function GasLogForm() {
       } else {
         console.error("Form submission failed:", response.statusText);
         setSubmissionStatus("error");
-        const errorData = await response.json();
+        const errorData = await response.json().catch(() => null);
+        const detail = errorData?.detail;
+        setSubmissionError(
+          typeof detail === "string"
+            ? detail
+            : "Submission failed. Check the values and try again.",
+        );
         console.error("Error details:", errorData);
       }
     } catch (error) {
       console.error("Error during form submission:", error);
       setSubmissionStatus("error");
+      setSubmissionError("Could not submit the receipt. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -490,7 +565,7 @@ function GasLogForm() {
                 ["odometerReading", "Odometer reading", "number"],
                 ["totalCost", "Total cost", "number"],
                 ["gallonsPurchased", "Gallons purchased", "number"],
-                ["datetime", "Date and time", "text"],
+                ["datetime", "Date and time", "datetime-local"],
                 ["storeBrand", "Store brand", "text"],
                 ["storeAddress", "Store address", "text"],
               ] as const
@@ -512,10 +587,38 @@ function GasLogForm() {
                     setMissingFields((current) =>
                       current.filter((missingField) => missingField !== field),
                     );
+                    setValidationErrors((current) => {
+                      const next = { ...current };
+                      delete next[field];
+                      return next;
+                    });
+                    setSubmissionStatus(null);
+                    setSubmissionError(null);
                   }}
-                  step={field === "odometerReading" ? 1 : "any"}
+                  step={
+                    field === "datetime"
+                      ? 60
+                      : field === "odometerReading"
+                        ? 1
+                        : "any"
+                  }
+                  min={
+                    field === "odometerReading" ||
+                    field === "totalCost" ||
+                    field === "gallonsPurchased"
+                      ? 0
+                      : undefined
+                  }
                   className="mt-2 w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
                 />
+                {field === "datetime" && (
+                  <span className="mt-1 block text-sm font-normal text-gray-500 dark:text-gray-400">
+                    Choose the local date and time shown on the receipt.
+                  </span>
+                )}
+                {validationErrors[field] && (
+                  <ErrorMessage message={validationErrors[field]} />
+                )}
                 {missingFields.includes(field) && (
                   <span className="mt-1 block text-sm font-normal text-amber-600 dark:text-amber-300">
                     We couldn't read the {label.toLowerCase()}. Please enter it.
@@ -545,7 +648,8 @@ function GasLogForm() {
             </div>
             {submissionStatus === "error" && (
               <p className="text-center text-red-600 dark:text-red-400">
-                Check values and try again.
+                {submissionError ||
+                  "Submission failed. Check values and try again."}
               </p>
             )}
           </div>
