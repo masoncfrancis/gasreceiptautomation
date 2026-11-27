@@ -609,7 +609,9 @@ function GasLogForm() {
                       ? 0
                       : undefined
                   }
-                  className="mt-2 w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+                  className={`mt-2 w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 ${
+                    field === "datetime" ? "min-w-0 max-w-full box-border" : ""
+                  }`}
                 />
                 {field === "datetime" && (
                   <span className="mt-1 block text-sm font-normal text-gray-500 dark:text-gray-400">
