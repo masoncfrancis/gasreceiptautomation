@@ -138,6 +138,7 @@ def getReceiptPromptInfo():
             "storeBrand",
             "storeAddress",
         ],
+        "additionalProperties": False,
     }
 
     receiptDataPrompt = "Obtain the total cost, gallons purchased, date and time (with time rounded to the whole minute), store brand, and store address from this receipt. Return the date and time as MM/DD/YYYY HH:MM using a 24-hour clock. If any value is unknown or unavailable, set its corresponding value in the response to null."
@@ -157,6 +158,7 @@ def getOdometerPromptInfo(imageType):
             }
         },
         "required": ["odometerReading"],
+        "additionalProperties": False,
     }
 
     if imageType == "receipt":
