@@ -1,4 +1,4 @@
-FROM node:lts-alpine AS client-builder
+FROM node:26-alpine AS client-builder
 
 WORKDIR /client
 
